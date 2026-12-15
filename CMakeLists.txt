@@ -48,3 +48,7 @@ if(MALI_ARM64)
     target_link_libraries(mali_shared_memory_test PRIVATE unicorn)
     add_test(NAME shared_memory COMMAND mali_shared_memory_test)
 endif()
+
+add_executable(mali_job_manager_test src/job_manager_test.cpp)
+target_compile_features(mali_job_manager_test PRIVATE cxx_std_20)
+add_test(NAME job_manager COMMAND mali_job_manager_test)
