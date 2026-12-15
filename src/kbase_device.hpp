@@ -153,6 +153,16 @@ namespace mali
                 && memory.transfer(fd, address, bytes.data(), bytes.size(), write);
         }
 
+        Mmu::Backing backing(U fd, U address) const
+        {
+            if (!contexts.count(fd))
+            {
+                return nullptr;
+            }
+
+            return memory.backing(fd, address);
+        }
+
     private:
         template<class T, class F>
         static std::int64_t exchange(std::span<unsigned char> bytes, F fn)
