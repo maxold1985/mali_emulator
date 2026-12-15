@@ -83,6 +83,22 @@ namespace mali
             return true;
         }
 
+        bool reset()
+        {
+            for (const auto& slot : slots)
+            {
+                if (slot.state == State::Running)
+                {
+                    return false;
+                }
+            }
+
+            slots = {};
+            pending = 0;
+            mask = 0;
+            return true;
+        }
+
         std::uint32_t rawInterrupts() const
         {
             return pending;
