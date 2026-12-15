@@ -52,3 +52,7 @@ endif()
 add_executable(mali_job_manager_test src/job_manager_test.cpp)
 target_compile_features(mali_job_manager_test PRIVATE cxx_std_20)
 add_test(NAME job_manager COMMAND mali_job_manager_test)
+
+add_executable(mali_job_mmio_test src/job_mmio_test.cpp)
+target_compile_features(mali_job_mmio_test PRIVATE cxx_std_20)
+add_test(NAME job_mmio COMMAND mali_job_mmio_test)
