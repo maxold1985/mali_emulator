@@ -30,8 +30,14 @@ namespace mali
             unsigned index = (offset - 0x1800) / 0x80;
             unsigned reg = (offset - 0x1800) % 0x80;
             const auto& job = next[index];
+            const auto& active = manager.status(index)->job;
             switch (reg)
             {
+                case 0x00: return std::uint32_t(active.head);
+                case 0x04: return std::uint32_t(active.head >> 32);
+                case 0x10: return std::uint32_t(active.affinity);
+                case 0x14: return std::uint32_t(active.affinity >> 32);
+                case 0x18: return active.config;
                 case 0x40: return std::uint32_t(job.head);
                 case 0x44: return std::uint32_t(job.head >> 32);
                 case 0x50: return std::uint32_t(job.affinity);
