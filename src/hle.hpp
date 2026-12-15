@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <iostream>
-#include "kbase.hpp"
+#include "kbase_device.hpp"
 class Hle
 {
     using U=uint64_t;
@@ -22,7 +22,7 @@ class Hle
     };
     std::map<U,std::string> fds;
     U nextfd=100;
-    mali::Memory gpuMemory;
+    mali::Device gpuDevice;
     uc_hook intr
     {
     };
@@ -104,13 +104,17 @@ class Hle
     {
         if(p!="/dev/mali0"&&p!="/dev/mali")return U(-1);
         U fd=nextfd++;
-        fds[fd]=p;
+        if (!gpuDevice.open(fd))
+        {
+            return U(-1);
+        }
+        fds[fd] = p;
         return fd;
     }
     bool closeFd(U fd)
     {
         if(!fds.erase(fd))return false;
-        gpuMemory.close(fd);
+        gpuDevice.close(fd);
         return true;
     }
     U ioctl(U fd,U req,U arg)
