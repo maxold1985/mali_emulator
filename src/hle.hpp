@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <iostream>
 #include "kbase_bridge.hpp"
+#include "shared_memory.hpp"
 class Hle
 {
     using U=uint64_t;
@@ -24,6 +25,9 @@ class Hle
     U nextfd=100;
     mali::Device gpuDevice;
     mali::Bridge gpuBridge;
+    mali::SharedMemory shared;
+    U gpuNext = 0x700000000ULL;
+    std::map<U, U> gpuMappings;
     uc_hook intr
     {
     };
@@ -91,13 +95,15 @@ class Hle
         if(n=="open"||n=="open64")return openPath(str(a));
         if(n=="close")return closeFd(a)?0:U(-1);
         if(n=="ioctl")return ioctl(a,b,c);
-        if(n=="mmap"||n=="mmap64")
+        if (n == "mmap" || n == "mmap64")
         {
-            U flags=reg(UC_ARM64_REG_X3);
-            if(a||!(flags&0x20)||(flags&0x10))return U(-1);
-            next=(next+4095)&~U(4095);
-            U p=alloc((b+4095)&~U(4095));
-            return p?p:U(-1);
+            U result = mapMemory(a, b, c, reg(UC_ARM64_REG_X3),
+                                 reg(UC_ARM64_REG_X4), reg(UC_ARM64_REG_X5));
+            return result >= U(-4095) ? U(-1) : result;
+        }
+        if (n == "munmap")
+        {
+            return unmapMemory(a, b) == 0 ? 0 : U(-1);
         }
         throw std::runtime_error("unsupported import: "+n);
     }
@@ -134,6 +140,86 @@ class Hle
                 return uc_mem_write(u, address, data, size) == UC_ERR_OK;
             }));
     }
+    // Experimental mapping: offset is a GPU virtual address, not a native cookie.
+    U mapMemory(U address, U length, U prot, U flags, U fd, U offset)
+    {
+        if (address || !length || length > 0x1000000 || (prot & ~7ULL)
+            || (flags & 0x10))
+        {
+            return U(-22);
+        }
+
+        U size = (length + 4095) & ~U(4095);
+        if (flags & 0x20)
+        {
+            next = (next + 4095) & ~U(4095);
+            U p = alloc(size);
+            return p ? p : U(-12);
+        }
+
+        if (!fds.count(fd))
+        {
+            return U(-9);
+        }
+
+        if (flags != 1 || !prot || offset % 4096
+            || offset > UINT64_MAX - size || gpuNext > UINT64_MAX - size)
+        {
+            return U(-22);
+        }
+
+        U base = gpuNext;
+        U mapped = 0;
+        for (; mapped < size; mapped += 4096)
+        {
+            auto page = gpuDevice.backing(fd, offset + mapped);
+            if (!page || !shared.mapBacking(base + mapped, page, unsigned(prot)))
+            {
+                while (mapped)
+                {
+                    mapped -= 4096;
+                    if (!shared.unmap(base + mapped))
+                    {
+                        throw std::runtime_error("GPU mapping rollback failed");
+                    }
+                }
+                return U(-12);
+            }
+        }
+
+        gpuMappings.emplace(base, size);
+        gpuNext += size;
+        return base;
+    }
+
+    U unmapMemory(U address, U length)
+    {
+        if (!length || length > 0x1000000 || address % 4096)
+        {
+            return U(-22);
+        }
+
+        auto it = gpuMappings.find(address);
+        U size = (length + 4095) & ~U(4095);
+        if (it == gpuMappings.end() || it->second != size)
+        {
+            return U(-22);
+        }
+
+        while (it->second)
+        {
+            U page = address + it->second - 4096;
+            if (!shared.unmap(page))
+            {
+                return U(-5);
+            }
+            it->second -= 4096;
+        }
+
+        gpuMappings.erase(it);
+        return 0;
+    }
+
     U syscall()
     {
         U nr=reg(UC_ARM64_REG_X8),a=reg(UC_ARM64_REG_X0),b=reg(UC_ARM64_REG_X1),c=reg(UC_ARM64_REG_X2);
@@ -148,13 +234,10 @@ class Hle
             case 29:return ioctl(a,b,c);
             case 172:case 178:return 1;
             case 222:
-            {
-                U flags=reg(UC_ARM64_REG_X3);
-                if(a||!(flags&32)||(flags&16)||!b||b>0x1000000)return U(-22);
-                next=(next+4095)&~U(4095);
-                U p=alloc((b+4095)&~U(4095));
-                return p?p:U(-12);
-            }
+                return mapMemory(a, b, c, reg(UC_ARM64_REG_X3),
+                                 reg(UC_ARM64_REG_X4), reg(UC_ARM64_REG_X5));
+            case 215:
+                return unmapMemory(a, b);
             case 93:case 94:uc_emu_stop(u);
             return 0;
             default:std::cerr<<"Unsupported syscall "<<nr<<'\n';
@@ -197,7 +280,7 @@ class Hle
             uc_emu_stop(h.u);
         }
     }
-    public: explicit Hle(uc_engine* engine):u(engine)
+    public: explicit Hle(uc_engine* engine):u(engine), shared(engine)
     {
         ck(uc_mem_map(u,tls,0x10000,UC_PROT_READ|UC_PROT_WRITE));
         set(UC_ARM64_REG_TPIDR_EL0,tls);
@@ -208,6 +291,10 @@ class Hle
     }
     ~Hle()
     {
+        if (!shared.clear())
+        {
+            std::terminate();
+        }
         uc_hook_del(u,hook);
         uc_hook_del(u,intr);
     }
@@ -215,7 +302,7 @@ class Hle
     {
         static const std::vector<std::string> supported=
         {
-            "malloc","calloc","free","strlen","memcpy","memmove","memset","open","open64","close","ioctl","mmap","mmap64"
+            "malloc","calloc","free","strlen","memcpy","memmove","memset","open","open64","close","ioctl","mmap","mmap64","munmap"
         };
         if(std::find(supported.begin(),supported.end(),n)==supported.end())return 0;
         if(symbols.count(n))return symbols[n];
