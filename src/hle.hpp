@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <iostream>
-#include "kbase_device.hpp"
+#include "kbase_bridge.hpp"
 class Hle
 {
     using U=uint64_t;
@@ -23,6 +23,7 @@ class Hle
     std::map<U,std::string> fds;
     U nextfd=100;
     mali::Device gpuDevice;
+    mali::Bridge gpuBridge;
     uc_hook intr
     {
     };
@@ -122,7 +123,16 @@ class Hle
         if(!fds.count(fd))return U(-9);
         auto r=mali::Request::decode(req);
         std::cerr<<"KBase request type="<<r.type<<" nr="<<r.nr<<" size="<<r.size<<" dir="<<r.dir<<" arg="<<std::hex<<arg<<std::dec<<'\n';
-        return U(-25);
+        return static_cast<U>(gpuBridge.dispatch(
+            gpuDevice, fd, req, arg,
+            [this](U address, unsigned char* data, U size)
+            {
+                return uc_mem_read(u, address, data, size) == UC_ERR_OK;
+            },
+            [this](U address, const unsigned char* data, U size)
+            {
+                return uc_mem_write(u, address, data, size) == UC_ERR_OK;
+            }));
     }
     U syscall()
     {
