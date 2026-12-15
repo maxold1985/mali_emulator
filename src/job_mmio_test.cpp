@@ -1,4 +1,4 @@
-#include "job_mmio.hpp"
+#include "gpu_control.hpp"
 
 int main()
 {
@@ -33,5 +33,20 @@ int main()
     {
         return 4;
     }
+    if (mmio.read(0x1800) != 0x1000 || mmio.read(0x1804) != 8
+        || mmio.read(0x1810) != 1 || mmio.read(0x1818) != 2)
+    {
+        return 5;
+    }
+
+    mali::GpuControl unknown;
+    mali::GpuControl configured(0x12345678);
+    if (unknown.read(0) || configured.read(0) != 0x12345678
+        || configured.write(0, 0) || configured.defineProperty(1, 0)
+        || !configured.write(0x1008, 1) || configured.read(0x1008) != 1)
+    {
+        return 6;
+    }
+
     return 0;
 }
