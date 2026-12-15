@@ -20,7 +20,12 @@ namespace mali
 
         bool map(Mmu::Address address, unsigned permissions)
         {
-            auto page = std::make_shared<Mmu::Page>();
+            return mapBacking(address, std::make_shared<Mmu::Page>(), permissions);
+        }
+
+        bool mapBacking(Mmu::Address address, Mmu::Backing page,
+                        unsigned permissions)
+        {
             if (!mmu.map(address, page, permissions))
             {
                 return false;
