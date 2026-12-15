@@ -33,3 +33,7 @@ add_test(NAME reloc_smoke COMMAND mali_reloc_test)
 add_executable(mali_kbase_test src/kbase_test.cpp)
 target_compile_features(mali_kbase_test PRIVATE cxx_std_20)
 add_test(NAME kbase_memory COMMAND mali_kbase_test)
+
+add_executable(mali_kbase_device_test src/kbase_device_test.cpp)
+target_compile_features(mali_kbase_device_test PRIVATE cxx_std_20)
+add_test(NAME kbase_device COMMAND mali_kbase_device_test)
